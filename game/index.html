@@ -1,88 +1,330 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>阿祖喵斯快跑</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#ff2a85" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23160a2e' stroke='%23ff2a85' stroke-width='4'/%3E%3Ctext x='32' y='43' font-size='34' text-anchor='middle' fill='%2300f0ff'%3E%E2%99%AA%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.json" />
+  <title>阿祖喵斯快跑 · AZU-NYAS MUSE RUN</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div id="app">
+    <!-- ==================== 1. 主菜单 / 角色舞台 ==================== -->
     <div id="screen-start" class="screen active">
-      <div class="start-content">
-        <h1 class="game-title">阿祖喵斯快跑</h1>
-        <p class="game-subtitle">AZU-NYAS RUN</p>
-        
-        <!-- 选人界面 -->
-        <div id="char-select-container" style="display: none; align-items: center; justify-content: center; gap: 20px; margin-bottom: 30px;">
-          <button id="btn-prev-char" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; font-size: 24px; border-radius: 8px; cursor: pointer; padding: 5px 15px; font-weight: bold; box-shadow: 0 0 10px rgba(0,240,255,0.3);">&lt;</button>
-          
-          <div style="width: 100px; height: 100px; display: flex; align-items: center; justify-content: center; background: rgba(0,240,255,0.05); border: 1px solid #00f0ff; border-radius: 10px; box-shadow: 0 0 15px rgba(0,240,255,0.4) inset;">
-            <img id="char-preview-img" src="" style="max-width: 80%; max-height: 80%; object-fit: contain; filter: drop-shadow(0 0 5px #00f0ff);">
+      <div class="bg-decor">
+        <div class="decor-orb orb-cyan"></div>
+        <div class="decor-orb orb-pink"></div>
+        <div class="decor-grid"></div>
+      </div>
+
+      <button id="btn-fullscreen" class="btn-icon-top" title="全屏横屏模式">⛶ 全屏</button>
+
+      <div class="lobby-layout">
+        <!-- 左侧：标题与开始菜单 -->
+        <div class="lobby-left">
+          <div class="pop-tag">★ RHYTHM PARKOUR STAGE ★</div>
+          <h1 class="game-title">阿祖喵斯快跑</h1>
+          <p class="game-subtitle">AZU-NYAS MUSE RUN</p>
+
+          <div class="control-pills">
+            <span class="ctrl-pill cyan">▲ 空中轨：上屏 / D·F·↑</span>
+            <span class="ctrl-pill pink">▼ 地面轨：下屏 / J·K·↓</span>
           </div>
-          
-          <button id="btn-next-char" style="background: transparent; border: 2px solid #00f0ff; color: #00f0ff; font-size: 24px; border-radius: 8px; cursor: pointer; padding: 5px 15px; font-weight: bold; box-shadow: 0 0 10px rgba(0,240,255,0.3);">&gt;</button>
+
+          <div class="lobby-actions">
+            <button id="btn-start" class="btn-primary">▶ 开始演出</button>
+            <button id="btn-howto" class="btn-secondary">♪ 玩法说明</button>
+          </div>
         </div>
 
-        <button id="btn-start" class="btn-primary">开始游戏</button>
-        <button id="btn-howto" class="btn-secondary">游戏说明</button>
+        <!-- 右侧：喵斯风格角色展台 -->
+        <div class="lobby-right">
+          <div class="char-stage-card" id="char-select-container">
+            <div class="char-card-header">
+              <span class="char-label">CHARACTER</span>
+              <span id="char-index-badge" class="char-badge">NO.01</span>
+            </div>
+
+            <div class="char-carousel">
+              <button id="btn-prev-char" class="btn-carousel" aria-label="上一位角色">◀</button>
+              <div class="char-spotlight">
+                <div class="spotlight-ring"></div>
+                <img id="char-preview-img" src="" alt="角色预览" />
+              </div>
+              <button id="btn-next-char" class="btn-carousel" aria-label="下一位角色">▶</button>
+            </div>
+
+            <div class="char-stage-foot">左右切换出战角色</div>
+          </div>
+        </div>
       </div>
     </div>
 
+    <!-- ==================== 2. 玩法说明（横屏 2x2 卡片） ==================== -->
     <div id="screen-howto" class="screen">
-      <div class="howto-content">
-        <h2>游戏说明</h2>
-        <div class="howto-list">
-          <div class="howto-item">
-            <span class="icon">👆</span>
-            <p>点击上方/下方区域消灭对应区域的怪物</p>
+      <div class="howto-panel">
+        <div class="panel-header">
+          <span class="pop-tag">★ HOW TO PLAY ★</span>
+          <h2>舞台演出指南</h2>
+        </div>
+
+        <div class="howto-grid">
+          <div class="howto-card">
+            <span class="howto-icon cyan">🎯</span>
+            <div>
+              <h3>双轨光环判定</h3>
+              <p>瞄准角色前方的<b>青/粉判定圈</b>击破音符！精准命中触发 <b>PERFECT</b> 并积攒 <b>FEVER</b> 狂热得分！</p>
+            </div>
           </div>
-          <div class="howto-item">
-            <span class="icon">👻</span>
-            <p><b>普通怪</b>：靠近时隐身，及时点击消灭</p>
+          <div class="howto-card">
+            <span class="howto-icon pink">🎵</span>
+            <div>
+              <h3>普通音符怪</h3>
+              <p>沿空中或地面轨道律动袭来，触屏点击上/下半区或按键盘 <b>D·F / J·K</b> 即可斩击！</p>
+            </div>
           </div>
-          <div class="howto-item">
-            <span class="icon">☁️</span>
-            <p><b>云雾怪</b>：云雾环绕，隐身前有明显提示</p>
+          <div class="howto-card">
+            <span class="howto-icon purple">👻</span>
+            <div>
+              <h3>云雾幽灵怪</h3>
+              <p>紫色云雾环绕，靠近判定圈前会<b>隐去身形</b>，记住节拍在到达判定圈时果断出手！</p>
+            </div>
           </div>
-          <div class="howto-item">
-            <span class="icon">💀</span>
-            <p><b>Boss怪</b>：疯狂连击对应区域消耗血量</p>
+          <div class="howto-card">
+            <span class="howto-icon gold">⚡</span>
+            <div>
+              <h3>Boss 连打 &amp; 防误触 Buff</h3>
+              <p>Boss 登场时狂点对应轨道倾泻火力！击败后<b>点一次卡片发光，再次点击确认</b>选取肉鸽加成！</p>
+            </div>
           </div>
         </div>
-        <button id="btn-back" class="btn-secondary">返回</button>
+
+        <button id="btn-back" class="btn-primary btn-compact">返回主舞台</button>
       </div>
     </div>
 
+    <!-- ==================== 3. 游戏主舞台 ==================== -->
     <div id="screen-game" class="screen">
       <canvas id="gameCanvas"></canvas>
-    </div>
+      <button id="btn-pause" class="btn-game-pause" aria-label="暂停">❚❚</button>
 
-    <div id="screen-gameover" class="screen">
-      <div class="gameover-content">
-        <h2 id="gameover-title">游戏结束</h2>
-        <div class="score-display">
-          <span class="label">最终得分</span>
-          <span id="final-score" class="score-value">0</span>
+      <!-- 暂停遮罩 -->
+      <div id="pause-modal" class="sub-modal">
+        <div class="pause-box">
+          <span class="pop-tag">★ PAUSED ★</span>
+          <h3>演出暂停中</h3>
+          <div class="pause-actions">
+            <button id="btn-resume" class="btn-primary">▶ 继续演出</button>
+            <button id="btn-pause-restart" class="btn-secondary">↻ 重新开始</button>
+            <button id="btn-pause-menu" class="btn-secondary">⌂ 返回主菜单</button>
+          </div>
         </div>
-        <div class="score-display">
-          <span class="label">最高连击</span>
-          <span id="final-combo" class="score-value">0</span>
-        </div>
-        <button id="btn-restart" class="btn-primary">再来一局</button>
-        <button id="btn-menu" class="btn-secondary">主菜单</button>
       </div>
     </div>
-    
+
+    <!-- ==================== 4. 肉鸽 Buff 奖励（横屏三列 + 二次点击防误触 + 免费重随） ==================== -->
     <div id="buff-modal" class="screen">
       <div class="buff-container">
-        <h2>🏆 击败 Boss 奖励</h2>
-        <p>请选择一项能力加成：</p>
-        <div class="buff-cards" id="buff-cards">
+        <div class="buff-header">
+          <span class="pop-tag gold">★ BOSS CLEAR REWARD ★</span>
+          <h2>🏆 选择一项舞台音律加成</h2>
+          <div class="buff-toolbar">
+            <div id="buff-tip" class="buff-tip-pill">💡 点击一次卡片发光选中，再次点击同一张卡片确认</div>
+            <button id="btn-buff-reroll" class="btn-buff-reroll" type="button">🎲 换一批 (1)</button>
+          </div>
+        </div>
+        <div class="buff-cards" id="buff-cards"></div>
+      </div>
+    </div>
+
+    <!-- ==================== 5. 演出结算画面 ==================== -->
+    <div id="screen-gameover" class="screen">
+      <div class="result-panel">
+        <div class="result-rank-col">
+          <span class="result-badge-label">STAGE RANK</span>
+          <div id="final-rank" class="rank-emblem rank-S">S</div>
+          <h2 id="gameover-title">LIVE FINISH!</h2>
+        </div>
+
+        <div class="result-stats-col">
+          <div class="main-score-box">
+            <span class="label">FINAL SCORE · 最终得分</span>
+            <span id="final-score" class="score-value">0</span>
+          </div>
+
+          <div class="sub-stats-grid">
+            <div class="stat-pill">
+              <span class="stat-label">MAX COMBO</span>
+              <span id="final-combo" class="stat-num cyan">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">PERFECT</span>
+              <span id="final-perfect" class="stat-num gold">0</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">BOSS CLEAR</span>
+              <span id="final-boss" class="stat-num pink">0</span>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-restart" class="btn-primary">↻ 再来一局</button>
+            <button id="btn-menu" class="btn-secondary">⌂ 主菜单</button>
+          </div>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- 统一横屏视口控制器：必须在游戏脚本前初始化，确保手机竖屏与电脑端 100% 统一横屏渲染与触控映射 -->
+  <script>
+    window.OrientationSys = (() => {
+      const app = document.getElementById('app');
+      let state = {
+        isRotated: false,
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
+
+      function sync() {
+        const vw = document.documentElement.clientWidth || window.innerWidth;
+        const vh = document.documentElement.clientHeight || window.innerHeight;
+
+        if (vh > vw) {
+          // 物理视口处于竖屏（如手机开启了系统方向锁定）：自动将容器旋转 90° 强制横屏满屏展示
+          state.isRotated = true;
+          state.width = vh;
+          state.height = vw;
+          app.style.width = vh + 'px';
+          app.style.height = vw + 'px';
+          app.style.left = vw + 'px';
+          app.style.top = '0px';
+          app.style.transformOrigin = '0 0';
+          app.style.transform = 'rotate(90deg)';
+          document.body.classList.add('forced-landscape');
+        } else {
+          // 原生横屏（电脑端、平板或手机横放）
+          state.isRotated = false;
+          state.width = vw;
+          state.height = vh;
+          app.style.width = vw + 'px';
+          app.style.height = vh + 'px';
+          app.style.left = '0px';
+          app.style.top = '0px';
+          app.style.transformOrigin = '0 0';
+          app.style.transform = 'none';
+          document.body.classList.remove('forced-landscape');
+        }
+
+        app.style.setProperty('--lw', state.width + 'px');
+        app.style.setProperty('--lh', state.height + 'px');
+
+        if (window.gameInstance && typeof window.gameInstance._resize === 'function') {
+          window.gameInstance._resize();
+        }
+      }
+
+      /**
+       * 将浏览器屏幕物理触点 (clientX, clientY) 精准转换为横屏逻辑坐标 (x, y)
+       */
+      function clientToLandscape(clientX, clientY, rect) {
+        const r = rect || app.getBoundingClientRect();
+        if (!state.isRotated) {
+          return {
+            x: ((clientX - r.left) / Math.max(1, r.width)) * state.width,
+            y: ((clientY - r.top) / Math.max(1, r.height)) * state.height,
+          };
+        }
+        // 顺时针旋转 90° 后：屏幕纵向 (top -> bottom) 对应游戏横屏 X (left -> right)；
+        // 屏幕横向 (right -> left) 对应游戏横屏 Y (top -> bottom)
+        return {
+          x: ((clientY - r.top) / Math.max(1, r.height)) * state.width,
+          y: ((r.right - clientX) / Math.max(1, r.width)) * state.height,
+        };
+      }
+
+      async function tryLockLandscape(requestFs = false) {
+        try {
+          if (requestFs && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch (_) {}
+        try {
+          if (screen.orientation && screen.orientation.lock) {
+            await screen.orientation.lock('landscape');
+          }
+        } catch (_) {}
+        setTimeout(sync, 60);
+      }
+
+      window.addEventListener('resize', sync);
+      window.addEventListener('orientationchange', () => {
+        sync();
+        setTimeout(sync, 150);
+      });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', sync);
+      }
+
+      sync();
+
+      return {
+        get isRotated() { return state.isRotated; },
+        get width() { return state.width; },
+        get height() { return state.height; },
+        sync,
+        clientToLandscape,
+        tryLockLandscape,
+      };
+    })();
+
+    /**
+     * 角色展台切换逻辑（由 AssetLoader 加载完成后自动回调）
+     */
+    window.initCharSelectUI = function() {
+      const validPlayers = AssetLoader.getValidPlayers();
+      const imgPreview = document.getElementById('char-preview-img');
+      const badge = document.getElementById('char-index-badge');
+      const btnPrev = document.getElementById('btn-prev-char');
+      const btnNext = document.getElementById('btn-next-char');
+
+      if (validPlayers.length === 0) validPlayers.push('player');
+
+      let currentIndex = 0;
+
+      function updatePreview() {
+        const key = validPlayers[currentIndex];
+        window.selectedPlayerKey = key;
+        const asset = AssetLoader.get(key);
+        if (asset && asset.src) {
+          imgPreview.src = asset.src;
+        } else if (asset && asset.toDataURL) {
+          imgPreview.src = asset.toDataURL();
+        }
+        if (badge) {
+          const cur = String(currentIndex + 1).padStart(2, '0');
+          const tot = String(validPlayers.length).padStart(2, '0');
+          badge.textContent = `NO.${cur} / ${tot}`;
+        }
+      }
+
+      updatePreview();
+
+      btnPrev.addEventListener('click', () => {
+        currentIndex = (currentIndex - 1 + validPlayers.length) % validPlayers.length;
+        updatePreview();
+      });
+
+      btnNext.addEventListener('click', () => {
+        currentIndex = (currentIndex + 1) % validPlayers.length;
+        updatePreview();
+      });
+    };
+  </script>
 
   <script src="js/assetLoader.js"></script>
   <script src="js/effects.js"></script>
@@ -94,54 +336,5 @@
   <script src="buffs/buffManager.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>
-
-  <script>
-    /**
-     * 【新增】选人界面初始化逻辑
-     * 这个函数会在 assetLoader.js 彻底加载完资源后被自动调用
-     */
-    window.initCharSelectUI = function() {
-      const validPlayers = AssetLoader.getValidPlayers();
-      const container = document.getElementById('char-select-container');
-      const imgPreview = document.getElementById('char-preview-img');
-      const btnPrev = document.getElementById('btn-prev-char');
-      const btnNext = document.getElementById('btn-next-char');
-
-      if (validPlayers.length === 0) validPlayers.push('player');
-
-      let currentIndex = 0;
-      window.selectedPlayerKey = validPlayers[currentIndex]; // 暴露给 game.js
-      
-      // 显示 UI 并应用第一张图
-      imgPreview.src = AssetLoader.get(validPlayers[currentIndex]).src || 'assets/images/player/player.png';
-      container.style.display = 'flex';
-
-      // 绑定左右切换事件
-      btnPrev.addEventListener('click', () => {
-        currentIndex = (currentIndex - 1 + validPlayers.length) % validPlayers.length;
-        window.selectedPlayerKey = validPlayers[currentIndex];
-        imgPreview.src = AssetLoader.get(validPlayers[currentIndex]).src;
-      });
-
-      btnNext.addEventListener('click', () => {
-        currentIndex = (currentIndex + 1) % validPlayers.length;
-        window.selectedPlayerKey = validPlayers[currentIndex];
-        imgPreview.src = AssetLoader.get(validPlayers[currentIndex]).src;
-      });
-    };
-
-    /**
-     * 屏幕方向自适应管理（不设任何强制拦截，竖屏、横屏均可流畅游玩）
-     */
-    (function() {
-      function handleResize() {
-        if (window.gameInstance && typeof window.gameInstance._resize === 'function') {
-          window.gameInstance._resize();
-        }
-      }
-      window.addEventListener('resize', handleResize);
-      window.addEventListener('orientationchange', handleResize);
-    })();
-  </script>
 </body>
 </html>

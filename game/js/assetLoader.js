@@ -1,33 +1,35 @@
 /**
  * assetLoader.js
- * 统一管理图片资源加载
+ * 统一管理图片资源加载（手机与电脑统一使用 16:9 横屏背景，支持多背景切换与角色自动探测）
  */
 
 const AssetLoader = (() => {
   const _cache = {};
-  const _isReal = {}; // 记录该图片是否真实存在
+  const _isReal = {};
+  // 当前 assets/images/player/ 内置 player1 ~ player6（如新增角色立绘可调大此数值）
+  const PLAYER_SLOT_COUNT = 6;
 
   function load(manifest) {
-    // 自动将 player1 到 player20 塞入探测清单
-    for(let i = 1; i <= 20; i++) {
-      if(!manifest[`player${i}`]) {
-        manifest[`player${i}`] = `assets/images/player/player${i}.png`;
+    const fullManifest = { ...manifest };
+
+    for (let i = 1; i <= PLAYER_SLOT_COUNT; i++) {
+      if (!fullManifest[`player${i}`]) {
+        fullManifest[`player${i}`] = `assets/images/player/player${i}.png`;
       }
     }
-    // 确保默认 player 存在
-    if(!manifest['player']) manifest['player'] = 'assets/images/player/player.png';
 
-    const promises = Object.entries(manifest).map(([key, url]) => {
+    const promises = Object.entries(fullManifest).map(([key, url]) => {
       return new Promise((resolve) => {
         const img = new Image();
-        img.onload = () => { 
-          _cache[key] = img; 
-          _isReal[key] = true; // 存在
-          resolve(); 
+        img.onload = () => {
+          _cache[key] = img;
+          _isReal[key] = true;
+          resolve();
         };
         img.onerror = () => {
-          _cache[key] = _makePlaceholder(key, 80, 80);
-          _isReal[key] = false; // 不存在，被替换为占位符
+          const isBg = key.startsWith('bg') || key === 'background';
+          _cache[key] = _makePlaceholder(key, isBg ? 1280 : 120, isBg ? 720 : 120);
+          _isReal[key] = false;
           resolve();
         };
         img.src = url;
@@ -35,76 +37,86 @@ const AssetLoader = (() => {
     });
 
     return Promise.all(promises).then(() => {
-       // 加载完成后，调用我们在 index.html 中定义的 UI 初始化方法
-       if(typeof window.initCharSelectUI === 'function') {
-         window.initCharSelectUI();
-       }
+      // 确保默认 player 指向首个真实存在的角色贴图，避免回退到占位块
+      const valid = getValidPlayers();
+      if (!_isReal['player'] && valid.length > 0) {
+        _cache['player'] = _cache[valid[0]];
+      }
+      if (typeof window.initCharSelectUI === 'function') {
+        window.initCharSelectUI();
+      }
     });
   }
 
   function get(key) {
-    return _cache[key] || _makePlaceholder(key, 80, 80);
+    return _cache[key] || _makePlaceholder(key, 120, 120);
   }
 
-  function has(key) { return !!_cache[key]; }
+  function has(key) {
+    return !!_cache[key];
+  }
 
-  // 返回所有真实存在的角色 ID
+  function isReal(key) {
+    return !!_isReal[key];
+  }
+
   function getValidPlayers() {
-    let players = [];
+    const players = [];
     if (_isReal['player']) players.push('player');
-    for(let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= 20; i++) {
       if (_isReal[`player${i}`]) players.push(`player${i}`);
     }
     return players;
   }
 
+  function getValidBackgrounds() {
+    const bgs = [];
+    for (let i = 1; i <= 4; i++) {
+      if (_isReal[`bg${i}`]) bgs.push(`bg${i}`);
+    }
+    return bgs;
+  }
+
+  function getRandomBackgroundKey(excludeKey = null) {
+    const bgs = getValidBackgrounds();
+    if (bgs.length === 0) return 'bg1';
+    if (bgs.length === 1) return bgs[0];
+    const pool = excludeKey ? bgs.filter(k => k !== excludeKey) : bgs;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
   function _makePlaceholder(label, w, h) {
     const c = document.createElement('canvas');
-    c.width = w; c.height = h;
+    c.width = w;
+    c.height = h;
     const ctx = c.getContext('2d');
     const hue = (label.charCodeAt(0) * 37) % 360;
-    ctx.fillStyle = `hsl(${hue},60%,30%)`;
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, `hsl(${hue}, 65%, 22%)`);
+    grad.addColorStop(1, `hsl(${(hue + 50) % 360}, 70%, 14%)`);
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = `hsl(${hue},80%,60%)`;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, w - 2, h - 2);
+    ctx.strokeStyle = `hsl(${hue}, 90%, 62%)`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
     ctx.fillStyle = '#fff';
-    ctx.font = `bold ${Math.floor(w / 6)}px sans-serif`;
+    ctx.font = `bold ${Math.max(12, Math.floor(Math.min(w, h) / 6))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label.slice(0, 6), w / 2, h / 2);
+    ctx.fillText(label.slice(0, 8), w / 2, h / 2);
     return c;
   }
 
-  return { load, get, has, getValidPlayers };
+  return { load, get, has, isReal, getValidPlayers, getValidBackgrounds, getRandomBackgroundKey };
 })();
 
-/**
- * 【新增】设备识别函数
- * 判断当前是否为移动端（手机或平板）
- */
-const checkIsMobile = () => {
-  const ua = navigator.userAgent;
-  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-  
-  // 针对 iPadOS 等默认请求电脑端网页的移动设备进行额外判定
-  const isMacTouch = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-  
-  return isMobileUA || isMacTouch;
-};
-
-// 生成 1 到 4 的随机整数
-const randomBgIndex = Math.floor(Math.random() * 4) + 1;
-
-// 根据设备类型，决定加载手机专属背景还是电脑专属背景
-const isMobile = checkIsMobile();
-const backgroundPath = isMobile
-  ? `assets/images/backgrounds/phone_bg${randomBgIndex}.png` // 手机端背景路径
-  : `assets/images/backgrounds/pc_bg${randomBgIndex}.jpg`;     // 电脑端背景路径
-
+// 手机与电脑统一使用 16:9 横屏高清背景图
 const ASSET_MANIFEST = {
-  background:    backgroundPath,
-  monster_normal:'assets/images/monsters/normal.png',
-  monster_cloud: 'assets/images/monsters/cloud.png',
-  monster_boss:  'assets/images/monsters/boss.png',
+  bg1:            'assets/images/backgrounds/pc_bg1.jpg',
+  bg2:            'assets/images/backgrounds/pc_bg2.jpg',
+  bg3:            'assets/images/backgrounds/pc_bg3.jpg',
+  bg4:            'assets/images/backgrounds/pc_bg4.jpg',
+  monster_normal: 'assets/images/monsters/normal.png',
+  monster_cloud:  'assets/images/monsters/cloud.png',
+  monster_boss:   'assets/images/monsters/boss.png',
 };
