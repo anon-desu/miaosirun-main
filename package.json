@@ -4,7 +4,8 @@
   "description": "Miaosirun Game",
   "scripts": {
     "build": "echo \"Nothing to build for pure HTML/JS\"",
-    "sync": "npx cap sync"
+    "sync": "npx cap sync",
+    "capacitor:sync:after": "node -e \"const fs=require('fs'),p='android/app/src/main/AndroidManifest.xml';if(fs.existsSync(p)){let s=fs.readFileSync(p,'utf8');if(!s.includes('screenOrientation')){s=s.replace('android:name=\\\".MainActivity\\\"','android:name=\\\".MainActivity\\\" android:screenOrientation=\\\"sensorLandscape\\\"');fs.writeFileSync(p,s);}}\""
   },
   "dependencies": {
     "@capacitor/android": "^5.0.0",

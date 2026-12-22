@@ -1,68 +1,82 @@
 /**
  * monsters/normalMonster.js
- * 普通怪：随机上下生成，全程可见，直接点击消灭
+ * 普通音符怪：沿空中(AIR)或地面(GROUND)轨道律动袭来，带有霓虹轨色光环与律动弹跳
  */
 
 class NormalMonster {
-  /**
-   * @param {Object} opts
-   * @param {'top'|'bottom'} opts.lane   所在泳道
-   * @param {number}  opts.canvasW
-   * @param {number}  opts.canvasH
-   * @param {number}  opts.speed         像素/ms
-   */
-  constructor({ lane, canvasW, canvasH, speed = 0.12 }) {
-    this.type  = 'normal';
-    this.lane  = lane;
-    this.w     = 80;
-    this.h     = 80;
-    this.speed = speed;
+  constructor({ lane, canvasW, canvasH, airY, groundY, judgeX, travelTimeMs = 2150 }) {
+    this.type = 'normal';
+    this.lane = lane;
 
-    // 初始位置：屏幕右侧外
-    this.x = canvasW + this.w;
-    this.y = lane === 'top'
-      ? canvasH * 0.25
-      : canvasH * 0.75;
+    this._animTimer = Math.random() * 500;
+    this.alpha = 1;
+    this.dead = false;
+    this.scored = false;
+    this.passed = false;
 
-    // 普通怪始终完全可见，无隐身
-    this.alpha   = 1;
-    this.dead    = false;    // 被击中 or 穿越玩家
-    this.scored  = false;    // 是否已被玩家消灭（计分用）
-    this.passed  = false;    // 是否已穿越玩家（扣血用）
+    this.syncLayout({ canvasW, canvasH, airY, groundY, judgeX, travelTimeMs }, true);
   }
 
-  /** 被玩家点击命中 */
-  hit() {
-    this.dead   = true;
+  syncLayout({ canvasW, canvasH, airY, groundY, judgeX, travelTimeMs }, isInit = false) {
+    const oldDist = this._trackDist || 1;
+    const oldJudgeX = this._judgeX || 120;
+    const progressRatio = isInit ? 1.0 : (this.x - oldJudgeX) / oldDist;
+
+    const size = Math.max(56, Math.min(88, canvasH * 0.145));
+    this.w = size;
+    this.h = size;
+
+    this.y = this.lane === 'top' ? (airY || canvasH * 0.36) : (groundY || canvasH * 0.72);
+    this._judgeX = judgeX || 150;
+    const spawnX = canvasW + this.w * 0.6;
+    this._trackDist = Math.max(240, spawnX - this._judgeX);
+    if (travelTimeMs) this._travelTimeMs = travelTimeMs;
+
+    this.speed = this._trackDist / (this._travelTimeMs || 2150);
+    this.x = isInit ? spawnX : (this._judgeX + progressRatio * this._trackDist);
+  }
+
+  hit(isPerfect = false) {
+    this.dead = true;
     this.scored = true;
-    Effects.spawnHit(this.x, this.y, '#00f0ff');
+    const color = isPerfect ? '#ffd700' : (this.lane === 'top' ? '#00f0ff' : '#ff2a85');
+    Effects.spawnHit(this.x, this.y, color, isPerfect ? 18 : 13);
   }
 
   update(dt, playerX) {
     if (this.dead) return;
-
+    this._animTimer += dt;
     this.x -= this.speed * dt;
 
-    // 完全穿越玩家：扣血
-    if (this.x < playerX - this.w && !this.passed) {
+    if (this.x < playerX - this.w * 0.55 && !this.passed) {
       this.passed = true;
-      this.dead   = true;
+      this.dead = true;
     }
   }
 
   draw(ctx) {
     if (this.dead) return;
 
-    ctx.save();
-    const img = AssetLoader.get('monster_normal');
-    ctx.drawImage(img, this.x - this.w / 2, this.y - this.h / 2, this.w, this.h);
-    ctx.restore();
-  }
+    const bob = Math.sin(this._animTimer * 0.012) * 5;
+    const drawY = this.y + bob;
+    const laneColor = this.lane === 'top' ? '#00f0ff' : '#ff2a85';
 
-  /** 检查点击是否命中该怪 */
-  checkClick(cx, cy) {
-    if (this.dead) return false;
-    const hw = this.w * 0.6, hh = this.h * 0.6;
-    return Math.abs(cx - this.x) < hw && Math.abs(cy - this.y) < hh;
+    ctx.save();
+
+    // 喵斯风格音符底光环
+    ctx.strokeStyle = laneColor;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(this.x, drawY, this.w * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = laneColor;
+    ctx.shadowBlur = 12;
+    const img = AssetLoader.get('monster_normal');
+    ctx.drawImage(img, this.x - this.w / 2, drawY - this.h / 2, this.w, this.h);
+
+    ctx.restore();
   }
 }

@@ -1,205 +1,522 @@
 /**
  * buffs/buffManager.js
- * 独立的肉鸽奖励系统，全面加强了攻击力相关的 Buff（数值及选择流程已优化）
+ * 喵斯快跑风格肉鸽 Buff 系统（深度平衡重制版 · 17 项流派 Buff）：
+ * 1. 修复旧版数值失衡问题：
+ *    - 修复单次点伤暴涨 4 倍、50% 半血秒 Boss、80%×3.5倍暴击溢出、无限挂机叠护盾、无限减速锁死难度等不合理设计
+ *    - 让原本“仅打 Boss 生效、平时 90% 时间白板”的 Buff 在常规音游打怪阶段也拥有联动收益
+ * 2. 新增 6 项契合喵斯快跑音游核心机制的特色 Buff：
+ *    - 【真视音镜】看破幽灵怪隐身 + 额外赏金
+ *    - 【绝对音感】奖励 PERFECT 精准卡点 + 高准度增伤
+ *    - 【双轨共鸣】上下双轨音波联动震碎另一轨怪物
+ *    - 【节拍精灵】仿喵斯精灵伴飞自动攻击 Boss + 定期自动救场拦怪不断连
+ *    - 【律动回响】达成连击里程碑自动回血，满血转化为溢彩高分与 Fever
+ *    - 【终幕爆音】开启 Fever 或破盾时释放全屏音浪秒杀小怪并重创 Boss
+ * 3. 保留并强化防误触机制 + 每轮赠送 1 次免费【换一批】重随机遇：
+ *    - 弹窗 520ms 狂点缓冲锁 -> 点击一次发光选中 -> 再次点击同一张发光卡片确认
  */
 
 const BuffSystem = (() => {
-  // --- 【数值重大加强】大幅提升输出系 Buff 属性，以便玩家畅快应对后期超高血量的 Boss ---
-  const allBuffs =[
+  const RARITY_META = {
+    rare:   { label: '稀有 RARE',   color: '#38bdf8' },
+    epic:   { label: '史诗 EPIC',   color: '#d946ef' },
+    legend: { label: '传说 LEGEND', color: '#ffd700' },
+  };
+
+  const allBuffs = [
+    /* ═══════════ A. 核心输出与连击流（兼顾常规音符与 Boss 攻坚） ═══════════ */
     {
       id: 'dmg_up',
-      name: '⚙️ 动能强化',
-      desc: '基础点击伤害大幅提升（+3）', // 每次选择+3，叠加上去后输出翻数倍，极其可观
-      apply: (game) => game.stats.clickDamage += 3
+      icon: '⚙️',
+      name: '强音重击',
+      tag: '重拍攻坚',
+      rarity: 'rare',
+      color: '#ff4d8d',
+      maxLv: 4,
+      getDesc: (nextLv) => `Boss 每次点击伤害 +1（累计 +${nextLv}），且连打 Boss 每次命中额外 +${nextLv * 18} 得分`,
+      apply: (game) => {
+        game.stats.clickDamage += 1;
+        game.stats.bossHitScoreBonus = (game.stats.bossHitScoreBonus || 0) + 18;
+      }
     },
     {
       id: 'combo_blade',
-      name: '⚔️ 连击之刃',
-      desc: '每保持 8 次连击，额外附加 1 点真实伤害（连击数越高，后期伤害无上限）', // 折合频率从10调整至8
-      apply: (game) => game.stats.comboDamage = true
+      icon: '⚔️',
+      name: '连击音刃',
+      tag: '连击增幅',
+      rarity: 'epic',
+      color: '#00f0ff',
+      maxLv: 3,
+      getDesc: (nextLv) => `每 10 连击全场得分 +${6 * nextLv}%（上限 +${60 * nextLv}%），且每 15 连击对 Boss 附加 +${nextLv} 点伤`,
+      apply: (game) => {
+        game.stats.comboDamage = true;
+        game.stats.comboBladeStacks = (game.stats.comboBladeStacks || 0) + 1;
+      }
+    },
+    {
+      id: 'critical_strike',
+      icon: '🎲',
+      name: '致命重音',
+      tag: '暴击音符',
+      rarity: 'epic',
+      color: '#ff2a85',
+      maxLv: 3,
+      getDesc: (nextLv) => `暴击率升至 ${nextLv * 20}%：Boss 触发 2.2 倍暴击伤害，且 PERFECT 音符有同等概率暴击获双倍分！`,
+      apply: (game) => {
+        game.stats.critChance = Math.min(0.60, (game.stats.critChance || 0) + 0.20);
+        game.stats.critMult = 2.2;
+      }
     },
     {
       id: 'execute',
-      name: '☠️ 弱点击破',
-      desc: 'Boss 生命值低于 30% 时，下一次攻击直接将其秒杀', // 斩杀线由 15% 大幅上调至 30%
-      apply: (game) => game.stats.execute += 0.30
+      icon: '☠️',
+      name: '终曲处决',
+      tag: '斩杀赏金',
+      rarity: 'legend',
+      color: '#ff4d6d',
+      maxLv: 2,
+      getDesc: (nextLv) => {
+        const pct = nextLv === 1 ? 18 : 30;
+        const bounty = nextLv === 1 ? 500 : 1000;
+        return `Boss 血量低于 ${pct}% 时直接华丽处决，并额外爆出 +${bounty} 处决赏金！`;
+      },
+      apply: (game, nextLv) => {
+        game.stats.execute = nextLv === 1 ? 0.18 : 0.30;
+        game.stats.executeBounty = nextLv === 1 ? 500 : 1000;
+      }
+    },
+
+    /* ═══════════ B. 音游精准判定与机制对策流 ═══════════ */
+    {
+      id: 'perfect_pitch',
+      icon: '🎯',
+      name: '绝对音感',
+      tag: '精准流核心',
+      rarity: 'epic',
+      color: '#ffd700',
+      maxLv: 3,
+      getDesc: (nextLv) => `PERFECT 得分额外 +${45 * nextLv}%、Fever 充能 +${(2.5 * nextLv).toFixed(1)}；PERFECT 率 ≥55% 时 Boss 点伤 +${2 * nextLv}`,
+      apply: (game) => {
+        game.stats.perfectPitchLv = (game.stats.perfectPitchLv || 0) + 1;
+      }
+    },
+    {
+      id: 'true_sight',
+      icon: '👁️',
+      name: '真视音镜',
+      tag: '幽灵克星',
+      rarity: 'rare',
+      color: '#c084fc',
+      maxLv: 1,
+      getDesc: () => '彻底看破云雾幽灵怪隐身（全程高亮金环显形），且击破幽灵怪得分 +60%、Fever 充能翻倍！',
+      apply: (game) => {
+        game.stats.trueSight = true;
+      }
+    },
+    {
+      id: 'magnetic_field',
+      icon: '🌀',
+      name: '全息判定圈',
+      tag: '判定扩张',
+      rarity: 'rare',
+      color: '#38bdf8',
+      maxLv: 3,
+      getDesc: (nextLv) => `双轨判定圈攻击半径扩大 +${34 * nextLv}px，PERFECT 完美判定窗口同步放宽 +${22 * nextLv}px`,
+      apply: (game) => {
+        game.stats.hitRangeBonus += 34;
+        game.stats.perfectWindowBonus = (game.stats.perfectWindowBonus || 0) + 22;
+      }
     },
     {
       id: 'time_slow',
-      name: '⏳ 时间沼泽',
-      desc: '当前怪物移动速度降低 15%，难度递增速度减慢 25%',
+      icon: '⏳',
+      name: '慢板律动',
+      tag: '节奏从容',
+      rarity: 'rare',
+      color: '#7bf1a8',
+      maxLv: 2,
+      getDesc: (nextLv) => `当前音符移速降低 10%、后续提速放缓 20%，且 Boss 战倒计时延长 +${nextLv * 2}.0 秒`,
       apply: (game) => {
-        game._speedMultiplier = Math.max(1.0, game._speedMultiplier * 0.85); 
-        game.stats.slowResist *= 0.75; 
+        game._speedMultiplier = Math.max(0.95, game._speedMultiplier * 0.90);
+        game.stats.slowResist *= 0.80;
+        game.stats.bossTimeBonus = (game.stats.bossTimeBonus || 0) + 2000;
+        if (game.boss && !game.boss.dead) {
+          game.boss.timeLimit += 2000;
+        }
+      }
+    },
+
+    /* ═══════════ C. 双轨联动清场与喵斯精灵助战 ═══════════ */
+    {
+      id: 'chain_lightning',
+      icon: '⚡',
+      name: '电音连锁',
+      tag: '跨轨闪电',
+      rarity: 'epic',
+      color: '#c47dff',
+      maxLv: 3,
+      getDesc: (nextLv) => {
+        const pct = [30, 55, 80][nextLv - 1] || 80;
+        return `命中音符怪时有 ${pct}% 概率劈出跨轨闪电链，自动秒杀场上最近另一只怪并 +1 连击`;
+      },
+      apply: (game, nextLv) => {
+        game.stats.chainLightning = [0.30, 0.55, 0.80][nextLv - 1] || 0.80;
+      }
+    },
+    {
+      id: 'dual_resonance',
+      icon: '🎶',
+      name: '双轨共鸣',
+      tag: '双轨震波',
+      rarity: 'epic',
+      color: '#2dd4bf',
+      maxLv: 3,
+      getDesc: (nextLv) => {
+        const pct = [35, 68, 100][nextLv - 1] || 100;
+        return `攻击任意轨道或 Boss 时，${pct}% 概率同步震碎另一轨道判定圈内的音符怪（计为 PERFECT）`;
+      },
+      apply: (game, nextLv) => {
+        game.stats.dualResonance = [0.35, 0.68, 1.0][nextLv - 1] || 1.0;
+      }
+    },
+    {
+      id: 'beat_elfin',
+      icon: '🧚',
+      name: '节拍精灵',
+      tag: '精灵助战',
+      rarity: 'legend',
+      color: '#4ade80',
+      maxLv: 3,
+      getDesc: (nextLv) => {
+        const cd = [10, 7, 5][nextLv - 1] || 5;
+        return `精灵伴飞：每 0.45 秒自动射击 Boss 造成 ${nextLv * 2} 点伤害；每 ${cd} 秒自动拦截一次漏怪并保住连击！`;
+      },
+      apply: (game, nextLv) => {
+        const cd = [10000, 7000, 5000][nextLv - 1] || 5000;
+        game.stats.elfinLevel = nextLv;
+        game.stats.elfinSaveCooldown = cd;
+        game.stats.elfinSaveTimer = cd; // 选取后立即充能完毕就绪
+      }
+    },
+
+    /* ═══════════ D. FEVER 狂热爆发与生存续航 ═══════════ */
+    {
+      id: 'score_bonus',
+      icon: '💎',
+      name: '偶像应援',
+      tag: '人气倍增',
+      rarity: 'rare',
+      color: '#facc15',
+      maxLv: 4,
+      getDesc: (nextLv) => `基础得分乘数提升 +${Math.round(nextLv * 35)}%，且 FEVER 能量槽充能速度提升 +${nextLv * 30}%`,
+      apply: (game) => {
+        game.stats.scoreMultiplier += 0.35;
+        game.stats.feverGainBonus = (game.stats.feverGainBonus || 0) + 0.30;
+      }
+    },
+    {
+      id: 'frenzy_state',
+      icon: '🔥',
+      name: '狂热安可',
+      tag: 'FEVER强化',
+      rarity: 'epic',
+      color: '#fb923c',
+      maxLv: 3,
+      getDesc: (nextLv) => {
+        const mult = (1.5 + nextLv * 0.5).toFixed(1);
+        return `FEVER 延长 +${nextLv * 3} 秒、狂热得分升至 ${mult}×、狂热中 Boss 点伤 +${nextLv * 2}（选取立得 +35 能量）`;
+      },
+      apply: (game) => {
+        game.stats.feverDurationBonus = (game.stats.feverDurationBonus || 0) + 3000;
+        game.stats.feverMultBonus = (game.stats.feverMultBonus || 0) + 0.5;
+        game.stats.feverBossDmg = (game.stats.feverBossDmg || 0) + 2;
+        if (typeof game._addFever === 'function') game._addFever(35);
+      }
+    },
+    {
+      id: 'finale_shockwave',
+      icon: '💥',
+      name: '终幕爆音',
+      tag: '全屏音浪',
+      rarity: 'legend',
+      color: '#f43f5e',
+      maxLv: 2,
+      getDesc: (nextLv) => {
+        const bossPct = nextLv === 1 ? 18 : 30;
+        return `开启 FEVER 或护盾抵伤时释放全屏音浪，以 PERFECT 秒杀全屏小怪并削减 Boss ${bossPct}% 最大生命！`;
+      },
+      apply: (game, nextLv) => {
+        game.stats.finaleShockwaveLv = nextLv;
+      }
+    },
+    {
+      id: 'shield_gen',
+      icon: '🛡️',
+      name: '音律护盾',
+      tag: '容错护连',
+      rarity: 'rare',
+      color: '#00f0ff',
+      maxLv: 3,
+      getDesc: (nextLv) => {
+        const cd = [22, 18, 14][nextLv - 1] || 14;
+        return `立得 1 层护盾，护盾上限升至 ${nextLv} 层；未满时每 ${cd} 秒自动充能 1 层，免伤且不断连击`;
+      },
+      apply: (game, nextLv) => {
+        const cd = [22000, 18000, 14000][nextLv - 1] || 14000;
+        game.stats.maxShield = nextLv;
+        game.stats.shield = Math.min(game.stats.maxShield, (game.stats.shield || 0) + 1);
+        game.stats.hasShieldRegen = true;
+        game.stats.shieldCooldown = cd;
       }
     },
     {
       id: 'heal_max_hp',
-      name: '❤️ 纳米修复',
-      desc: '恢复所有生命值，并且最大生命值上限 +2', // 最大血量加成从 +1 提升至 +2
+      icon: '💖',
+      name: '元气补给',
+      tag: '生命恢复',
+      rarity: 'rare',
+      color: '#ff5ca8',
+      maxLv: 4,
+      extraCanPick: (game) => !(game.player.maxHp >= 7 && game.player.hp >= game.player.maxHp),
+      getDesc: () => '最大生命上限 +1（上限 7 心），并立即恢复 2 点生命值',
       apply: (game) => {
-        game.player.maxHp += 2;
-        game.player.hp = game.player.maxHp;
+        game.player.maxHp = Math.min(7, game.player.maxHp + 1);
+        game.player.hp = Math.min(game.player.maxHp, game.player.hp + 2);
       }
     },
     {
-      id: 'score_bonus',
-      name: '💎 赏金猎人',
-      desc: '击杀普通怪物获得的分数翻倍（乘数 +1.0）', 
-      apply: (game) => game.stats.scoreMultiplier += 1.0
-    },
-    {
-      id: 'shield_gen',
-      name: '🛡️ 电子护盾',
-      desc: '获得 1 层护盾，此后每 25 秒自动生成一层，可完美抵挡一次失误漏怪的伤害', // 护盾冷却从 40 秒缩短至 25 秒
-      apply: (game) => {
-        game.stats.shield += 1;
-        game.stats.hasShieldRegen = true;
+      id: 'rhythm_sustain',
+      icon: '🩹',
+      name: '律动回响',
+      tag: '连击续航',
+      rarity: 'epic',
+      color: '#fb7185',
+      maxLv: 2,
+      getDesc: (nextLv) => {
+        const step = nextLv === 1 ? 35 : 25;
+        const pts = nextLv === 1 ? 400 : 600;
+        return `每连续达成 ${step} 连击自动回 1 滴血；若已满血则转化为 +${pts} 溢彩加分与 +20 Fever 能量！`;
+      },
+      apply: (game, nextLv) => {
+        const step = nextLv === 1 ? 35 : 25;
+        game.stats.rhythmSustainLv = nextLv;
+        game.stats.sustainComboStep = step;
+        game.stats.nextSustainCombo = (Math.floor(game.combo / step) + 1) * step;
       }
     },
-    {
-      id: 'chain_lightning',
-      name: '⚡ 闪电链',
-      desc: '击杀小怪时，有 35% 概率释放闪电，自动秒杀同泳道的另一只小怪', // 触发概率从 20% 提高至 35%
-      apply: (game) => game.stats.chainLightning += 0.35
-    },
-    {
-      id: 'magnetic_field',
-      name: '🌀 磁力场',
-      desc: '大幅增加武器物理判定距离 50px，即使怪物还很远也能轻松击杀', // 距离从 30px 上调至 50px
-      apply: (game) => game.stats.hitRangeBonus += 50 
-    },
-    {
-      id: 'frenzy_state',
-      name: '🔥 狂热状态',
-      desc: '当连击数超过 20 后进入狂热，对 Boss 每次点击伤害额外 +5', // 连击门槛降至 20 连，伤害加成升至 +5
-      apply: (game) => game.stats.frenzy = true
-    },
-    {
-      id: 'critical_strike',
-      name: '🎲 致命暴击',
-      desc: '攻击 Boss 时有 30% 概率触发致命一击，造成 3.5 倍极限伤害', // 概率升至 30%，伤害乘数升至 3.5 倍
-      apply: (game) => game.stats.critChance += 0.30
-    }
   ];
 
-  let activeBuffs =[]; // 记录本局已获得的 buff
+  let buffCounts = {};
+  let _modalEventsBound = false;
 
-  // 展示 Buff 界面并加入高亮选中及确认选择（二次确认）流程
-  function showRandomBuffs(game, onSelectCallback) {
-    const shuffled =[...allBuffs].sort(() => 0.5 - Math.random());
-    const choices = shuffled.slice(0, 3);
+  // 防误触参数
+  const ENTRY_LOCK_MS = 520;     // 弹窗刚出现时的防连点锁定时间
+  const SECOND_TAP_MIN_MS = 180; // 首次发光到第二次确认之间的最小间隔
 
-    const modal = document.getElementById('buff-modal');
-    const container = modal.querySelector('.buff-container');
-    const cardsContainer = document.getElementById('buff-cards');
-    
-    // 清空原有的卡牌区域
-    cardsContainer.innerHTML = ''; 
+  function _bindModalShield(modal) {
+    if (_modalEventsBound || !modal) return;
+    _modalEventsBound = true;
+    ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach(evtName => {
+      modal.addEventListener(evtName, (e) => {
+        e.stopPropagation();
+      }, { passive: true });
+    });
+  }
 
-    // 检测或创建底部二次确认按钮区域
-    let confirmArea = document.getElementById('buff-confirm-area');
-    if (!confirmArea) {
-      confirmArea = document.createElement('div');
-      confirmArea.id = 'buff-confirm-area';
-      confirmArea.style.cssText = `
-        margin-top: 25px;
-        display: flex;
-        justify-content: center;
-        gap: 15px;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-        pointer-events: none;
-      `;
-      container.appendChild(confirmArea);
-    }
-
-    // 填充确认选择按钮
-    confirmArea.innerHTML = `
-      <button id="btn-buff-confirm" style="
-        background: linear-gradient(135deg, #00f0ff, #0072ff);
-        color: #fff;
-        border: none;
-        padding: 10px 35px;
-        font-size: 16px;
-        font-weight: bold;
-        border-radius: 6px;
-        cursor: pointer;
-        box-shadow: 0 0 15px rgba(0,240,255,0.4);
-        transition: all 0.2s ease;
-      ">确认选择</button>
-    `;
-
-    const btnConfirm = document.getElementById('btn-buff-confirm');
-    confirmArea.style.opacity = '0';
-    confirmArea.style.pointerEvents = 'none';
-
-    let selectedBuff = null;
-    let selectedCardElement = null;
-
-    choices.forEach(buff => {
-      const card = document.createElement('div');
-      card.className = 'buff-card';
-      // 赋予基础样式与柔和边框，预留高亮改变空间
-      card.style.cssText = `
-        border: 1px solid rgba(0,240,255,0.2);
-        border-radius: 8px;
-        padding: 15px;
-        background: rgba(10, 10, 20, 0.85);
-        cursor: pointer;
-        transition: all 0.25s ease;
-      `;
-      card.innerHTML = `
-        <h3 style="margin-top: 0; color: #00f0ff; font-size: 1.1rem;">${buff.name}</h3>
-        <p style="color: #e8e8ff; font-size: 0.9rem; margin-bottom: 0; line-height: 1.4;">${buff.desc}</p>
-      `;
-
-      card.onclick = () => {
-        // 重置前一个被选中卡牌的视觉状态
-        if (selectedCardElement) {
-          selectedCardElement.style.border = '1px solid rgba(0,240,255,0.2)';
-          selectedCardElement.style.boxShadow = 'none';
-          selectedCardElement.style.transform = 'scale(1)';
-          selectedCardElement.style.background = 'rgba(10, 10, 20, 0.85)';
-        }
-
-        // 高亮当前选中的卡牌
-        selectedBuff = buff;
-        selectedCardElement = card;
-        card.style.border = '2px solid #ffd700';
-        card.style.boxShadow = '0 0 15px rgba(255, 215, 0, 0.4)';
-        card.style.transform = 'scale(1.04)';
-        card.style.background = 'rgba(255, 215, 0, 0.05)';
-
-        // 显现“确认选择”按钮并开启点击
-        confirmArea.style.opacity = '1';
-        confirmArea.style.pointerEvents = 'auto';
-      };
-
-      cardsContainer.appendChild(card);
+  function _pickThreeBuffs(game, excludeIds = []) {
+    const eligible = allBuffs.filter(b => {
+      const lv = buffCounts[b.id] || 0;
+      if (b.maxLv && lv >= b.maxLv) return false;
+      if (b.extraCanPick && !b.extraCanPick(game)) return false;
+      return true;
     });
 
-    // 确认选择按钮的最终回调事件
-    btnConfirm.onclick = () => {
-      if (selectedBuff) {
-        selectedBuff.apply(game);
-        activeBuffs.push(selectedBuff.id);
-        modal.classList.remove('active');
-        
-        // 重置二次确认状态，防止下次打开时保留
-        confirmArea.style.opacity = '0';
-        confirmArea.style.pointerEvents = 'none';
-        
-        onSelectCallback(); 
-      }
-    };
+    // 重随优先避开刚刚展示过的卡（若候选充足）
+    let pool = eligible.filter(b => !excludeIds.includes(b.id));
+    if (pool.length < 3) pool = [...eligible];
 
-    modal.classList.add('active'); 
+    // 按稀有度赋予自然权重（Rare 1.0 / Epic 0.85 / Legend 0.65），既有爽点又有层次感
+    const weighted = pool.map(b => {
+      const w = b.rarity === 'legend' ? 0.68 : (b.rarity === 'epic' ? 0.86 : 1.0);
+      return { buff: b, sortKey: Math.pow(Math.random(), 1 / w) };
+    });
+    weighted.sort((a, b) => b.sortKey - a.sortKey);
+    return weighted.slice(0, 3).map(x => x.buff);
+  }
+
+  function showRandomBuffs(game, onSelectCallback) {
+    const modal = document.getElementById('buff-modal');
+    const cardsContainer = document.getElementById('buff-cards');
+    const tipEl = document.getElementById('buff-tip');
+    const rerollBtn = document.getElementById('btn-buff-reroll');
+    if (!modal || !cardsContainer) {
+      if (onSelectCallback) onSelectCallback();
+      return;
+    }
+
+    _bindModalShield(modal);
+
+    const openedAt = performance.now();
+    let rerollsLeft = 1;
+    let selectedBuffId = null;
+    let selectedAt = 0;
+    let confirmed = false;
+    let currentChoices = [];
+
+    if (tipEl) {
+      tipEl.textContent = '🛡️ 防误触保护中…';
+      tipEl.classList.add('locked');
+    }
+
+    if (rerollBtn) {
+      rerollBtn.disabled = true;
+      rerollBtn.textContent = `🎲 换一批 (${rerollsLeft})`;
+      rerollBtn.style.display = 'inline-flex';
+    }
+
+    setTimeout(() => {
+      if (!confirmed) {
+        if (tipEl) {
+          tipEl.textContent = '💡 点击一次卡片发光选中，再次点击同一张卡片确认';
+          tipEl.classList.remove('locked');
+        }
+        if (rerollBtn && rerollsLeft > 0) {
+          rerollBtn.disabled = false;
+        }
+      }
+    }, ENTRY_LOCK_MS);
+
+    function renderCards(choices) {
+      currentChoices = choices;
+      selectedBuffId = null;
+      selectedAt = 0;
+      cardsContainer.innerHTML = '';
+
+      const cardElements = [];
+
+      choices.forEach((buff, idx) => {
+        const currentLv = buffCounts[buff.id] || 0;
+        const nextLv = currentLv + 1;
+        const isMaxNext = buff.maxLv && nextLv >= buff.maxLv;
+        const lvBadge = currentLv === 0
+          ? (buff.maxLv === 1 ? 'UNIQUE' : `NEW · Lv.1/${buff.maxLv}`)
+          : `Lv.${currentLv} → ${isMaxNext ? 'MAX' : 'Lv.' + nextLv}`;
+
+        const rarityInfo = RARITY_META[buff.rarity] || RARITY_META.rare;
+        const descText = typeof buff.getDesc === 'function' ? buff.getDesc(nextLv, game) : buff.desc;
+
+        const card = document.createElement('div');
+        card.className = `buff-card rarity-${buff.rarity || 'rare'}`;
+        card.style.setProperty('--card-accent', buff.color || rarityInfo.color);
+        card.style.setProperty('--rarity-color', rarityInfo.color);
+        card.style.animationDelay = `${idx * 65}ms`;
+
+        card.innerHTML = `
+          <div class="buff-card-top">
+            <span class="buff-rarity-pill">${rarityInfo.label}</span>
+            <span class="buff-lv">${lvBadge}</span>
+          </div>
+          <div class="buff-icon-wrap">
+            <span class="buff-icon">${buff.icon}</span>
+          </div>
+          <div class="buff-title-row">
+            <h3 class="buff-name">${buff.name}</h3>
+            <span class="buff-tag">${buff.tag}</span>
+          </div>
+          <p class="buff-desc">${descText}</p>
+          <div class="buff-action-pill">点击选中</div>
+        `;
+
+        const handleCardTap = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (confirmed) return;
+
+          const now = performance.now();
+          if (now - openedAt < ENTRY_LOCK_MS) return;
+
+          if (selectedBuffId === buff.id) {
+            if (now - selectedAt < SECOND_TAP_MIN_MS) return;
+
+            confirmed = true;
+            card.classList.add('confirmed');
+            const pill = card.querySelector('.buff-action-pill');
+            if (pill) pill.textContent = '✔ 已确认激活!';
+
+            buffCounts[buff.id] = nextLv;
+            buff.apply(game, nextLv);
+
+            if (typeof AudioSys !== 'undefined' && AudioSys.playHit) {
+              AudioSys.playHit();
+            }
+
+            setTimeout(() => {
+              modal.classList.remove('active');
+              if (onSelectCallback) onSelectCallback(buff);
+            }, 180);
+            return;
+          }
+
+          selectedBuffId = buff.id;
+          selectedAt = now;
+
+          cardElements.forEach(el => {
+            el.classList.remove('selected');
+            const p = el.querySelector('.buff-action-pill');
+            if (p) p.textContent = '点击选中';
+          });
+
+          card.classList.add('selected');
+          const pill = card.querySelector('.buff-action-pill');
+          if (pill) pill.textContent = '✨ 再次点击确认 ✨';
+
+          if (tipEl) {
+            tipEl.textContent = `已选中【${buff.name}】—— 再次点击发光卡片即可确认`;
+          }
+        };
+
+        card.addEventListener('pointerup', handleCardTap);
+        cardElements.push(card);
+        cardsContainer.appendChild(card);
+      });
+    }
+
+    renderCards(_pickThreeBuffs(game));
+
+    if (rerollBtn) {
+      rerollBtn.onpointerup = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (confirmed || rerollsLeft <= 0) return;
+        if (performance.now() - openedAt < ENTRY_LOCK_MS) return;
+
+        rerollsLeft -= 1;
+        rerollBtn.textContent = `🎲 已换一批 (0)`;
+        rerollBtn.disabled = true;
+
+        const prevIds = currentChoices.map(b => b.id);
+        renderCards(_pickThreeBuffs(game, prevIds));
+        if (tipEl) {
+          tipEl.textContent = '✨ 已刷新加成卡池 —— 点击卡片发光选中，再次点击确认';
+        }
+      };
+    }
+
+    modal.classList.add('active');
+  }
+
+  function getActiveSummary() {
+    const list = [];
+    for (const b of allBuffs) {
+      if (buffCounts[b.id]) {
+        list.push({ icon: b.icon, name: b.name, count: buffCounts[b.id], color: b.color });
+      }
+    }
+    return list;
   }
 
   function reset() {
-    activeBuffs =[];
+    buffCounts = {};
   }
 
-  return { showRandomBuffs, reset };
+  return { showRandomBuffs, getActiveSummary, reset };
 })();

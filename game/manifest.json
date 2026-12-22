@@ -1,0 +1,9 @@
+{
+  "name": "阿祖喵斯快跑 AZU-NYAS RUN",
+  "short_name": "喵斯快跑",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0718",
+  "theme_color": "#ff2a85"
+}
