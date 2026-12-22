@@ -305,18 +305,74 @@ const BuffSystem = (() => {
     },
   ];
 
+  // 超长无尽局保底安可奖励（当后期大部分有上限 Buff 升满时自动补齐 3 张卡，确保任何时候打完 Boss 都必出完整 3 选 1）
+  const fallbackBuffs = [
+    {
+      id: 'encore_star',
+      icon: '🌟',
+      name: '华丽安可',
+      tag: '无尽赏金',
+      rarity: 'legend',
+      color: '#ffd700',
+      isFallback: true,
+      getDesc: () => '恢复 1 点生命值，并立即获得 +1200 演出赏金与 +45 FEVER 能量！',
+      apply: (game) => {
+        game.player.hp = Math.min(game.player.maxHp, game.player.hp + 1);
+        game.score += 1200;
+        if (typeof game._addFever === 'function') game._addFever(45);
+      }
+    },
+    {
+      id: 'encore_power',
+      icon: '🎵',
+      name: '超载音浪',
+      tag: '无尽强化',
+      rarity: 'epic',
+      color: '#ff2a85',
+      isFallback: true,
+      getDesc: () => 'Boss 基础点击伤害再 +1，且全场基础得分乘数永久 +25%',
+      apply: (game) => {
+        game.stats.clickDamage += 1;
+        game.stats.scoreMultiplier += 0.25;
+      }
+    },
+    {
+      id: 'encore_guard',
+      icon: '💠',
+      name: '星光壁垒',
+      tag: '无尽守护',
+      rarity: 'rare',
+      color: '#00f0ff',
+      isFallback: true,
+      getDesc: () => '立即获得 1 层临时护盾（可突破常规上限 1 层），并获得 +800 得分',
+      apply: (game) => {
+        const cap = Math.max(1, (game.stats.maxShield || 0) + 1);
+        game.stats.shield = Math.min(cap, (game.stats.shield || 0) + 1);
+        game.score += 800;
+      }
+    }
+  ];
+
   let buffCounts = {};
   let _modalEventsBound = false;
+  let _closeTimerId = null;
+  let _unlockTimerId = null;
+  let _onModalMashDown = null;
 
-  // 防误触参数
-  const ENTRY_LOCK_MS = 520;     // 弹窗刚出现时的防连点锁定时间
-  const SECOND_TAP_MIN_MS = 180; // 首次发光到第二次确认之间的最小间隔
+  // 防误触参数：支持动态连点静默检测 + 首次发光与二次确认最小间隔保护
+  const ENTRY_LOCK_MS = 620;      // 弹窗出现后的基础保护期
+  const MASH_QUIET_GAP_MS = 280;  // 玩家停手至少 280ms 后才解锁选卡，彻底吸收残余狂点
+  const MAX_TOTAL_LOCK_MS = 2000; // 最长保护上限，防止无限延长
+  const SECOND_TAP_MIN_MS = 320;  // 第一次发光选中到第二次确认之间的最小间隔
 
   function _bindModalShield(modal) {
     if (_modalEventsBound || !modal) return;
     _modalEventsBound = true;
     ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach(evtName => {
       modal.addEventListener(evtName, (e) => {
+        if (evtName === 'pointerdown' && typeof _onModalMashDown === 'function') {
+          _onModalMashDown();
+        }
         e.stopPropagation();
       }, { passive: true });
     });
@@ -330,20 +386,35 @@ const BuffSystem = (() => {
       return true;
     });
 
-    // 重随优先避开刚刚展示过的卡（若候选充足）
     let pool = eligible.filter(b => !excludeIds.includes(b.id));
     if (pool.length < 3) pool = [...eligible];
 
-    // 按稀有度赋予自然权重（Rare 1.0 / Epic 0.85 / Legend 0.65），既有爽点又有层次感
     const weighted = pool.map(b => {
       const w = b.rarity === 'legend' ? 0.68 : (b.rarity === 'epic' ? 0.86 : 1.0);
       return { buff: b, sortKey: Math.pow(Math.random(), 1 / w) };
     });
     weighted.sort((a, b) => b.sortKey - a.sortKey);
-    return weighted.slice(0, 3).map(x => x.buff);
+
+    const picks = weighted.slice(0, 3).map(x => x.buff);
+    // 保底补齐：即使打到超后期升满大量 Buff，也必定凑齐 3 张可选卡
+    let fbIdx = 0;
+    while (picks.length < 3 && fbIdx < fallbackBuffs.length) {
+      picks.push(fallbackBuffs[fbIdx++]);
+    }
+    return picks;
   }
 
   function showRandomBuffs(game, onSelectCallback) {
+    // 清理任何可能残留的旧关闭/解锁定时器，绝不允许旧定时器意外关掉新弹窗
+    if (_closeTimerId) {
+      clearTimeout(_closeTimerId);
+      _closeTimerId = null;
+    }
+    if (_unlockTimerId) {
+      clearTimeout(_unlockTimerId);
+      _unlockTimerId = null;
+    }
+
     const modal = document.getElementById('buff-modal');
     const cardsContainer = document.getElementById('buff-cards');
     const tipEl = document.getElementById('buff-tip');
@@ -356,14 +427,25 @@ const BuffSystem = (() => {
     _bindModalShield(modal);
 
     const openedAt = performance.now();
+    let unlockAt = openedAt + ENTRY_LOCK_MS;
+    let isUnlocked = false;
     let rerollsLeft = 1;
     let selectedBuffId = null;
     let selectedAt = 0;
     let confirmed = false;
     let currentChoices = [];
 
+    // 若玩家在保护期内仍在惯性狂点屏幕，自动顺延解锁时间直到停手 280ms（上限 2.0s）
+    _onModalMashDown = () => {
+      if (isUnlocked || confirmed) return;
+      const now = performance.now();
+      if (now < unlockAt) {
+        unlockAt = Math.min(openedAt + MAX_TOTAL_LOCK_MS, Math.max(unlockAt, now + MASH_QUIET_GAP_MS));
+      }
+    };
+
     if (tipEl) {
-      tipEl.textContent = '🛡️ 防误触保护中…';
+      tipEl.textContent = '🛡️ 防误触保护中（停手后即可选择）…';
       tipEl.classList.add('locked');
     }
 
@@ -373,17 +455,24 @@ const BuffSystem = (() => {
       rerollBtn.style.display = 'inline-flex';
     }
 
-    setTimeout(() => {
-      if (!confirmed) {
-        if (tipEl) {
-          tipEl.textContent = '💡 点击一次卡片发光选中，再次点击同一张卡片确认';
-          tipEl.classList.remove('locked');
-        }
-        if (rerollBtn && rerollsLeft > 0) {
-          rerollBtn.disabled = false;
-        }
+    function checkUnlockTick() {
+      if (confirmed) return;
+      const now = performance.now();
+      if (now < unlockAt) {
+        _unlockTimerId = setTimeout(checkUnlockTick, Math.max(40, unlockAt - now + 10));
+        return;
       }
-    }, ENTRY_LOCK_MS);
+      isUnlocked = true;
+      _onModalMashDown = null;
+      if (tipEl) {
+        tipEl.textContent = '💡 点击一次卡片发光选中，再次点击同一张卡片确认';
+        tipEl.classList.remove('locked');
+      }
+      if (rerollBtn && rerollsLeft > 0) {
+        rerollBtn.disabled = false;
+      }
+    }
+    _unlockTimerId = setTimeout(checkUnlockTick, ENTRY_LOCK_MS);
 
     function renderCards(choices) {
       currentChoices = choices;
@@ -397,9 +486,11 @@ const BuffSystem = (() => {
         const currentLv = buffCounts[buff.id] || 0;
         const nextLv = currentLv + 1;
         const isMaxNext = buff.maxLv && nextLv >= buff.maxLv;
-        const lvBadge = currentLv === 0
-          ? (buff.maxLv === 1 ? 'UNIQUE' : `NEW · Lv.1/${buff.maxLv}`)
-          : `Lv.${currentLv} → ${isMaxNext ? 'MAX' : 'Lv.' + nextLv}`;
+        const lvBadge = buff.isFallback
+          ? 'ENCORE'
+          : (currentLv === 0
+              ? (buff.maxLv === 1 ? 'UNIQUE' : `NEW · Lv.1/${buff.maxLv}`)
+              : `Lv.${currentLv} → ${isMaxNext ? 'MAX' : 'Lv.' + nextLv}`);
 
         const rarityInfo = RARITY_META[buff.rarity] || RARITY_META.rare;
         const descText = typeof buff.getDesc === 'function' ? buff.getDesc(nextLv, game) : buff.desc;
@@ -426,30 +517,52 @@ const BuffSystem = (() => {
           <div class="buff-action-pill">点击选中</div>
         `;
 
+        // 要求必须在解锁之后完整按下并抬起（防止保护期内按下、解锁瞬间抬起误触）
+        let armedPress = false;
+        card.addEventListener('pointerdown', (e) => {
+          const now = performance.now();
+          if (!confirmed && now >= unlockAt) {
+            isUnlocked = true;
+            armedPress = true;
+          } else {
+            armedPress = false;
+            if (_onModalMashDown) _onModalMashDown();
+          }
+          e.stopPropagation();
+        });
+
         const handleCardTap = (e) => {
           e.preventDefault();
           e.stopPropagation();
           if (confirmed) return;
 
           const now = performance.now();
-          if (now - openedAt < ENTRY_LOCK_MS) return;
+          if (now < unlockAt || !armedPress) {
+            armedPress = false;
+            return;
+          }
+          armedPress = false;
 
           if (selectedBuffId === buff.id) {
             if (now - selectedAt < SECOND_TAP_MIN_MS) return;
 
             confirmed = true;
+            _onModalMashDown = null;
             card.classList.add('confirmed');
             const pill = card.querySelector('.buff-action-pill');
             if (pill) pill.textContent = '✔ 已确认激活!';
 
-            buffCounts[buff.id] = nextLv;
+            if (!buff.isFallback) {
+              buffCounts[buff.id] = nextLv;
+            }
             buff.apply(game, nextLv);
 
             if (typeof AudioSys !== 'undefined' && AudioSys.playHit) {
               AudioSys.playHit();
             }
 
-            setTimeout(() => {
+            _closeTimerId = setTimeout(() => {
+              _closeTimerId = null;
               modal.classList.remove('active');
               if (onSelectCallback) onSelectCallback(buff);
             }, 180);
@@ -487,7 +600,7 @@ const BuffSystem = (() => {
         e.preventDefault();
         e.stopPropagation();
         if (confirmed || rerollsLeft <= 0) return;
-        if (performance.now() - openedAt < ENTRY_LOCK_MS) return;
+        if (performance.now() < unlockAt) return;
 
         rerollsLeft -= 1;
         rerollBtn.textContent = `🎲 已换一批 (0)`;

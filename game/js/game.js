@@ -230,6 +230,7 @@ class Game {
       const sonicDmg = Math.max(3, Math.round(this.boss.maxHp * pct));
       this.boss.takeDamage(sonicDmg, this.stats.execute);
       UI.spawnComboAnim(this.boss.x, this.boss.y - 60, `💥 音爆 -${sonicDmg}!`, '#ff2a85', 1.2);
+      this._resolveBossKilledIfNeeded();
     }
   }
 
@@ -387,6 +388,8 @@ class Game {
           Effects.spawnLightning(elfinPos.x, elfinPos.y, this.boss.x, this.boss.y, '#4ade80');
           this.boss.takeDamage(autoDmg, this.stats.execute);
           this.score += 12 * this.stats.elfinLevel;
+          this._resolveBossKilledIfNeeded();
+          if (this._paused) return;
         }
       }
     }
@@ -413,25 +416,28 @@ class Game {
     Effects.update(dt);
     UI.update(dt);
 
-    // Boss 计时生成
-    this._bossTimer += dt;
-    if (this._bossTimer >= this._bossInterval && this._spawnBoss()) {
-      this._bossTimer = 0;
+    // Boss 计时生成（Boss 在场期间暂停计时，避免刚打完立刻连出下一个 Boss）
+    if (!this.boss) {
+      this._bossTimer += dt;
+      if (this._bossTimer >= this._bossInterval && this._spawnBoss()) {
+        this._bossTimer = 0;
+      }
     }
 
-    // 律动音符怪生成
-    if (this._patternQueue.length > 0) {
-      this._patternQueue[0].delay -= dt;
-      if (this._patternQueue[0].delay <= 0) {
-        const note = this._patternQueue.shift();
-        this._spawnSingleMonster(note.lane, note.forceType);
-      }
-    } else {
-      this._spawnTimer += dt;
-      const effectiveInterval = this.boss ? this._spawnInterval * 1.35 : this._spawnInterval;
-      if (this._spawnTimer >= effectiveInterval) {
-        this._spawnTimer = 0;
-        this._enqueueBeatPattern();
+    // 律动音符怪生成（Boss 在场时暂停刷新新小怪，让玩家专注畅快连打 Boss）
+    if (!this.boss) {
+      if (this._patternQueue.length > 0) {
+        this._patternQueue[0].delay -= dt;
+        if (this._patternQueue[0].delay <= 0) {
+          const note = this._patternQueue.shift();
+          this._spawnSingleMonster(note.lane, note.forceType);
+        }
+      } else {
+        this._spawnTimer += dt;
+        if (this._spawnTimer >= this._spawnInterval) {
+          this._spawnTimer = 0;
+          this._enqueueBeatPattern();
+        }
       }
     }
 
@@ -455,6 +461,7 @@ class Game {
           this.stats.shield -= 1;
           UI.spawnComboAnim(this.judgeX, m.y - 24, '🛡️ 护盾免伤!', '#00f0ff');
           this._triggerStageShockwave('💥 破盾音浪!!');
+          if (this._paused) return;
         } else {
           this.player.hit();
           this._resetCombo();
@@ -468,19 +475,20 @@ class Game {
     if (this.boss) {
       this.boss.update(dt);
       if (this.boss.killed) {
-        this._onBossKilled();
+        this._resolveBossKilledIfNeeded();
+        if (this._paused) return;
       } else if (this.boss.failed) {
         const bossY = this.boss.y;
         this.boss = null;
+        AudioSys.playMiss();
         if (this.stats.shield > 0) {
           this.stats.shield -= 1;
-          UI.spawnComboAnim(this.cw / 2, bossY, '🛡️ 护盾抵挡!', '#00f0ff', 1.15);
+          UI.spawnComboAnim(this.cw / 2, bossY, '⏱️ BOSS超时逃脱 (护盾抵伤)', '#ff9f43', 1.12);
           this._triggerStageShockwave('💥 破盾音浪!!');
         } else {
           this.player.hit();
           this._resetCombo();
-          UI.spawnComboAnim(this.cw / 2, bossY, 'BOSS 逃脱!', '#ff3a5e', 1.15);
-          AudioSys.playMiss();
+          UI.spawnComboAnim(this.cw / 2, bossY, '⏱️ BOSS超时逃脱!', '#ff3a5e', 1.15);
         }
       }
     }
@@ -490,11 +498,7 @@ class Game {
   }
 
   _enqueueBeatPattern() {
-    if (this.boss) {
-      const freeLane = this.boss.lane === 'top' ? 'bottom' : 'top';
-      this._spawnSingleMonster(freeLane);
-      return;
-    }
+    if (this.boss) return;
 
     const roll = Math.random();
     const firstLane = Math.random() < 0.52
@@ -553,9 +557,11 @@ class Game {
   _spawnBoss() {
     if (this.boss) return false;
     const lane = Math.random() < 0.5 ? 'top' : 'bottom';
-    // 更合理的渐进式 Boss 血量曲线：前期徒手可破，中后期需要肉鸽 Buff 协同输出
-    const stageScale = Math.floor(26 + 14 * this._speedMultiplier + this.bossKillCount * 20 + Math.pow(this.bossKillCount, 1.45) * 6);
-    const timeLimit = 11500 + (this.stats.bossTimeBonus || 0);
+    this._patternQueue = [];
+
+    // 轻松爽快的渐进 Boss 血量曲线（首只约 19 血、后续每次仅平滑 +7 血，限时充裕 15 秒）
+    const stageHp = Math.floor(14 + 5 * this._speedMultiplier + this.bossKillCount * 7);
+    const timeLimit = 15000 + (this.stats.bossTimeBonus || 0);
 
     this.boss = new BossMonster({
       lane,
@@ -563,7 +569,7 @@ class Game {
       canvasH: this.ch,
       airY: this.airY,
       groundY: this.groundY,
-      maxHp: stageScale,
+      maxHp: stageHp,
       timeLimit,
     });
     return true;
@@ -583,10 +589,19 @@ class Game {
     }
   }
 
-  _onBossKilled() {
-    const wasExecuted = !!(this.boss && this.boss.executed);
-    const bossX = this.boss ? this.boss.x : this.cw * 0.68;
-    const bossY = this.boss ? this.boss.y : this.ch / 2;
+  /**
+   * 幂等且同步地结算 Boss 击杀并弹出 Buff 选择界面，杜绝跨帧竞态或重入导致漏弹 Buff 窗口
+   */
+  _resolveBossKilledIfNeeded() {
+    if (!this.boss || !this.boss.killed || this.boss._rewardHandled) return;
+    const dyingBoss = this.boss;
+    dyingBoss._rewardHandled = true;
+    this.boss = null;
+    this._bossTimer = 0;
+
+    const wasExecuted = !!dyingBoss.executed;
+    const bossX = dyingBoss.x || this.cw * 0.68;
+    const bossY = dyingBoss.y || this.ch / 2;
 
     this.bossKillCount += 1;
     const feverMult = this._getActiveFeverScoreMult();
@@ -597,26 +612,44 @@ class Game {
       UI.spawnComboAnim(bossX, bossY - 48, `☠️ 终曲处决 +${this.stats.executeBounty}!`, '#ff4d6d', 1.2);
     }
 
+    // 清空场上残余飞行小怪，防止选完 Buff 恢复瞬间被贴脸小怪误伤
+    for (const m of this.monsters) {
+      if (!m.dead) {
+        Effects.spawnHit(m.x, m.y, '#ffd700', 8);
+        m.dead = true;
+      }
+    }
+    this.monsters = [];
+    this._patternQueue = [];
+
     this.score += bonus;
     this._incrementCombo(5);
     this._addFever(35);
 
     UI.spawnComboAnim(this.cw / 2, this.ch / 2 - 30, `★ BOSS CLEAR +${bonus} ★`, '#ffd700', 1.25);
-    this.boss = null;
 
     this.bgKey = AssetLoader.getRandomBackgroundKey(this.bgKey);
 
     if (typeof BuffSystem !== 'undefined') {
       this._paused = true;
+      this._manualPaused = false;
+      const pauseModal = document.getElementById('pause-modal');
+      if (pauseModal) pauseModal.classList.remove('active');
+
       BuffSystem.showRandomBuffs(this, (pickedBuff) => {
         this._paused = false;
-        this._inputCooldown = 260;
+        this._inputCooldown = 280;
+        this._spawnTimer = 200;
         this._lastTime = performance.now();
         if (pickedBuff) {
           UI.spawnComboAnim(this.cw / 2, this.ch * 0.32, `${pickedBuff.icon} ${pickedBuff.name} 激活!`, '#00f0ff', 1.15);
         }
       });
     }
+  }
+
+  _onBossKilled() {
+    this._resolveBossKilledIfNeeded();
   }
 
   /**
@@ -664,7 +697,7 @@ class Game {
       && closestMonster.x <= (this.judgeX + outerFront)
       && closestMonster.x >= outerBack;
 
-    const isBossVulnerable = this.boss && !this.boss._entering && this.boss.isInLane(lane);
+    const isBossVulnerable = !!(this.boss && !this.boss.dead && !this.boss._entering && this.boss.isInLane(lane));
 
     const feverMult = this._getActiveFeverScoreMult();
     const comboMult = this._getComboScoreMult();
@@ -679,7 +712,6 @@ class Game {
       closestMonster.hit(isPerfect);
       this._incrementCombo(1);
 
-      // 计算基础分 + 真视音镜幽灵加成 + 绝对音感加成 + 致命重音暴击音符
       let basePts = isCloud ? 150 : 100;
       if (isCloud && this.stats.trueSight) {
         basePts = Math.round(basePts * 1.6);
@@ -719,14 +751,12 @@ class Game {
         );
       }
 
-      this._addFever(feverGain);
       this.score += Math.round(basePts * gradeMult * this.stats.scoreMultiplier * comboMult * feverMult);
+      this._addFever(feverGain);
       AudioSys.playHit();
 
-      // 【双轨共鸣】同步震碎另一轨道进入判定圈的怪物
       this._tryDualResonance(lane, outerFront, outerBack);
 
-      // 【电音连锁】支持跨轨道追踪场上最近的一只存活怪物
       if (this.stats.chainLightning > 0 && Math.random() < this.stats.chainLightning) {
         const candidates = this.monsters
           .filter(mx => !mx.dead && mx !== closestMonster && mx.x <= this.cw - 16)
@@ -740,18 +770,18 @@ class Game {
           UI.spawnComboAnim(m2.x, m2.y - 30, '⚡ 电音连锁!', '#c47dff', 1.06);
         }
       }
+    }
 
-    } else if (isBossVulnerable) {
+    // 若该轨道同时有可受击 Boss（不与残余小怪互斥，防止小怪吞掉对 Boss 的连打伤害）
+    if (!this._paused && this.boss && !this.boss.dead && !this.boss._entering && this.boss.isInLane(lane)) {
       this.player.bossHit(lane);
 
       let dmg = this.stats.clickDamage;
 
-      // 【连击音刃】每 15 连击 +1 伤害（每层上限 +4，既奖励高连击又防止后期一击秒 Boss）
       if (this.stats.comboDamage && this.stats.comboBladeStacks > 0) {
         dmg += Math.min(4, Math.floor(this.combo / 15)) * this.stats.comboBladeStacks;
       }
 
-      // 【绝对音感】PERFECT 率 >= 55% 时获得精准增伤
       if (this.stats.perfectPitchLv > 0) {
         const totalJudged = this.perfectCount + this.greatCount;
         const pRate = totalJudged < 3 ? 1.0 : (this.perfectCount / totalJudged);
@@ -760,12 +790,10 @@ class Game {
         }
       }
 
-      // 【狂热安可】FEVER 期间额外 Boss 点伤
       if (this.feverActive && this.stats.feverBossDmg > 0) {
         dmg += this.stats.feverBossDmg;
       }
 
-      // 【致命重音】合理化的 2.2 倍暴击
       const isCrit = this.stats.critChance > 0 && Math.random() < this.stats.critChance;
       if (isCrit) {
         dmg = Math.max(2, Math.round(dmg * (this.stats.critMult || 2.2)));
@@ -778,11 +806,11 @@ class Game {
       const hitPts = 15 + (this.stats.bossHitScoreBonus || 0);
       this.score += Math.round(hitPts * comboMult * feverMult);
       this._incrementCombo(1);
-      this._addFever(1.4);
       AudioSys.playHit();
 
-      // 狂点 Boss 时同样可触发【双轨共鸣】清理另一轨偷袭小怪
-      this._tryDualResonance(lane, outerFront, outerBack);
+      if (!canHitMonster) {
+        this._tryDualResonance(lane, outerFront, outerBack);
+      }
 
       if (isCrit) {
         UI.spawnComboAnim(bossX + (Math.random() - 0.5) * 44, bossY - 56, `💥 暴击 -${dmg}!`, '#ff2a85', 1.15);
@@ -790,7 +818,15 @@ class Game {
         UI.spawnComboAnim(bossX + (Math.random() - 0.5) * 36, bossY - 46, `-${dmg}`, '#00f0ff', 0.9);
       }
 
-    } else {
+      // 若本次点击击杀了 Boss，立即同步结算并弹出 Buff 选择框（绝不等下一帧）
+      if (this.boss && this.boss.killed) {
+        this._resolveBossKilledIfNeeded();
+        return;
+      }
+
+      this._addFever(1.4);
+      this._resolveBossKilledIfNeeded();
+    } else if (!canHitMonster && !isBossVulnerable) {
       this.player.attack(lane);
     }
   }
