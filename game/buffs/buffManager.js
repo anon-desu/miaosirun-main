@@ -554,6 +554,7 @@ const BuffSystem = (() => {
 
             if (!buff.isFallback) {
               buffCounts[buff.id] = nextLv;
+              _summaryDirty = true;
             }
             buff.apply(game, nextLv);
 
@@ -617,18 +618,27 @@ const BuffSystem = (() => {
     modal.classList.add('active');
   }
 
+  let _summaryCache = [];
+  let _summaryDirty = true;
+
   function getActiveSummary() {
+    if (!_summaryDirty) return _summaryCache;
     const list = [];
-    for (const b of allBuffs) {
+    for (let i = 0; i < allBuffs.length; i++) {
+      const b = allBuffs[i];
       if (buffCounts[b.id]) {
         list.push({ icon: b.icon, name: b.name, count: buffCounts[b.id], color: b.color });
       }
     }
-    return list;
+    _summaryCache = list;
+    _summaryDirty = false;
+    return _summaryCache;
   }
 
   function reset() {
     buffCounts = {};
+    _summaryCache = [];
+    _summaryDirty = false;
   }
 
   return { showRandomBuffs, getActiveSummary, reset };

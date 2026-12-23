@@ -56,13 +56,25 @@ html, body {
   align-items: center;
   justify-content: center;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
 }
 
 .screen.active {
   opacity: 1;
+  visibility: visible;
   pointer-events: all;
+}
+
+/* 彻底冻结非活动界面的后台 CSS 动画与大半径高斯模糊合成层，释放游戏进行时的 GPU 资源 */
+.screen:not(.active) *,
+.sub-modal:not(.active) * {
+  animation: none !important;
+}
+
+.screen:not(.active) .bg-decor {
+  display: none;
 }
 
 /* =====================
