@@ -5,7 +5,11 @@
  */
 
 window.BackendAPI = (() => {
-  const DEFAULT_API_BASE = 'https://miaosirun-api.zhn3089508363-kon.workers.dev';
+  const DEFAULT_API_BASE = 'https://miaosi.bocchi.us.kg';
+  const SAME_ORIGIN_HOSTS = new Set([
+    'miaosi.bocchi.us.kg',
+    'miaosi.53113007.xyz',
+  ]);
   const TOKEN_KEY = 'miaosirun_auth_token';
   const USER_KEY = 'miaosirun_auth_user';
   const RANK_KEY = 'miaosirun_auth_rank';
@@ -17,7 +21,13 @@ window.BackendAPI = (() => {
 
   function _getBase() {
     const custom = (window.MIAOSIRUN_API_BASE || '').trim();
-    return (custom || DEFAULT_API_BASE).replace(/\/+$/, '');
+    if (custom) return custom.replace(/\/+$/, '');
+    try {
+      if (window.location && SAME_ORIGIN_HOSTS.has(window.location.hostname)) {
+        return '';
+      }
+    } catch (_) {}
+    return DEFAULT_API_BASE;
   }
 
   function _loadCache() {
