@@ -21,7 +21,17 @@
         <div class="decor-grid"></div>
       </div>
 
-      <button id="btn-fullscreen" class="btn-icon-top" title="全屏横屏模式">⛶ 全屏</button>
+      <div class="top-bar-left">
+        <button id="btn-account" class="btn-account-pill" type="button">
+          <span class="acct-dot"></span>
+          <span id="btn-account-label">👤 登录 / 注册</span>
+        </button>
+      </div>
+
+      <div class="top-bar-right">
+        <button id="btn-open-leaderboard-top" class="btn-icon-top btn-icon-gold" type="button" title="全球排行榜">🏆 排行榜</button>
+        <button id="btn-fullscreen" class="btn-icon-top" type="button" title="全屏横屏模式">⛶ 全屏</button>
+      </div>
 
       <div class="lobby-layout">
         <!-- 左侧：标题与开始菜单 -->
@@ -171,10 +181,116 @@
             </div>
           </div>
 
+          <div id="score-sync-banner" class="score-sync-banner">
+            <span id="score-sync-text">💡 登录账号即可记录得分并冲击全球榜单</span>
+            <button id="btn-sync-login" class="btn-sync-link" type="button">去登录</button>
+          </div>
+
           <div class="result-actions">
             <button id="btn-restart" class="btn-primary">↻ 再来一局</button>
+            <button id="btn-gameover-lb" class="btn-secondary btn-gold-outline" type="button">🏆 排行榜</button>
             <button id="btn-menu" class="btn-secondary">⌂ 主菜单</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 6. 全球排行榜（Cloudflare D1 实时榜单） ==================== -->
+    <div id="screen-leaderboard" class="screen">
+      <div class="lb-panel">
+        <div class="lb-header">
+          <div class="lb-title-group">
+            <span class="pop-tag gold">★ GLOBAL RANKING · D1 ★</span>
+            <h2>🏆 全球音律排行榜</h2>
+          </div>
+          <div class="lb-header-actions">
+            <span id="lb-total-badge" class="lb-total-badge">共 0 位玩家</span>
+            <button id="btn-lb-refresh" class="btn-lb-mini" type="button">↻ 刷新</button>
+            <button id="btn-lb-back" class="btn-lb-mini btn-lb-close" type="button">返回</button>
+          </div>
+        </div>
+
+        <div id="lb-my-bar" class="lb-my-bar">
+          <div id="lb-my-info" class="lb-my-info">未登录 · 登录后即可保存成绩并参与全服排名</div>
+          <button id="btn-lb-login" class="btn-lb-login" type="button">登录 / 注册</button>
+        </div>
+
+        <div class="lb-scroll-area" id="lb-scroll-area">
+          <div class="lb-table-head">
+            <span class="col-rank">排名</span>
+            <span class="col-player">玩家</span>
+            <span class="col-grade">评级</span>
+            <span class="col-score">最高得分</span>
+            <span class="col-combo">连击</span>
+            <span class="col-boss">Boss</span>
+            <span class="col-games">场次</span>
+          </div>
+          <div id="lb-list" class="lb-list">
+            <div class="lb-empty">正在连接云端排行榜…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 7. 登录 / 注册弹窗 ==================== -->
+    <div id="auth-modal" class="sub-modal modal-top">
+      <div class="auth-box">
+        <button id="btn-auth-close" class="btn-modal-x" type="button" aria-label="关闭">✕</button>
+        <div class="auth-tabs">
+          <button id="tab-login" class="auth-tab active" type="button">账号登录</button>
+          <button id="tab-register" class="auth-tab" type="button">注册新账号</button>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div class="auth-field">
+            <label for="auth-username">唯一用户名（2～20 字符）</label>
+            <input id="auth-username" type="text" maxlength="20" autocomplete="username" placeholder="例如：喵斯小王子 / AzuNyas" required />
+          </div>
+          <div class="auth-field">
+            <label for="auth-password">密码（6～64 位）</label>
+            <input id="auth-password" type="password" maxlength="64" autocomplete="current-password" placeholder="请输入至少 6 位密码" required />
+          </div>
+          <div class="auth-field" id="auth-confirm-wrap" style="display: none;">
+            <label for="auth-password-confirm">确认密码</label>
+            <input id="auth-password-confirm" type="password" maxlength="64" autocomplete="new-password" placeholder="请再次输入密码" />
+          </div>
+
+          <div id="auth-error" class="auth-msg error" role="alert" style="display: none;"></div>
+          <div id="auth-success" class="auth-msg success" role="status" style="display: none;"></div>
+
+          <button id="btn-auth-submit" class="btn-primary auth-submit" type="submit">登录并同步排行</button>
+          <p class="auth-hint">密码经 PBKDF2-SHA256 加盐哈希存储于 Cloudflare D1 数据库</p>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==================== 8. 个人战绩 / 账号弹窗 ==================== -->
+    <div id="account-modal" class="sub-modal modal-top">
+      <div class="account-box">
+        <button id="btn-account-close" class="btn-modal-x" type="button" aria-label="关闭">✕</button>
+        <div class="account-head">
+          <div class="account-avatar-wrap">
+            <img id="acct-avatar" src="" alt="头像" />
+          </div>
+          <div class="account-meta">
+            <div class="account-name-row">
+              <h3 id="acct-username">玩家</h3>
+              <span id="acct-rank-badge" class="acct-rank-badge">未上榜</span>
+            </div>
+            <p id="acct-summary" class="account-summary">最高分 0 · 连击 0 · 0 场</p>
+          </div>
+        </div>
+
+        <div class="account-history-wrap">
+          <div class="account-history-title">近期对局记录</div>
+          <div id="acct-history-list" class="account-history-list">
+            <div class="lb-empty">暂无对局记录</div>
+          </div>
+        </div>
+
+        <div class="account-actions">
+          <button id="btn-acct-lb" class="btn-primary btn-compact" type="button">🏆 查看排行榜</button>
+          <button id="btn-acct-logout" class="btn-secondary btn-compact btn-danger-outline" type="button">退出登录</button>
         </div>
       </div>
     </div>
@@ -326,6 +442,7 @@
     };
   </script>
 
+  <script src="js/api.js"></script>
   <script src="js/assetLoader.js"></script>
   <script src="js/effects.js"></script>
   <script src="js/player.js"></script>

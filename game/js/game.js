@@ -375,6 +375,7 @@ class Game {
     this._speedMultiplier = 1.0;
     this._slowFrameStreak = 0;
     this._dprScaleCap = 2.0;
+    this._playDurationMs = 0;
 
     this.fever = 0;
     this.feverActive = false;
@@ -453,6 +454,8 @@ class Game {
       perfectCount: this.perfectCount,
       greatCount: this.greatCount,
       bossKillCount: this.bossKillCount,
+      charId: (this.player && this.player.charId) || window.selectedPlayerKey || 'player1',
+      durationSec: Math.max(0, Math.round((this._playDurationMs || 0) / 1000)),
       rank,
     };
   }
@@ -484,6 +487,7 @@ class Game {
   }
 
   _update(dt) {
+    this._playDurationMs = (this._playDurationMs || 0) + dt;
     if (this._inputCooldown > 0) {
       this._inputCooldown = Math.max(0, this._inputCooldown - dt);
     }
