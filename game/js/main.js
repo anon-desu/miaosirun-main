@@ -152,13 +152,13 @@
   async function uploadScore(result) {
     if (!result || typeof BackendAPI === 'undefined') return;
     if (!BackendAPI.isLoggedIn) {
-      _pendingScoreResult = result;
-      setSyncBanner('guest', '💡 登录账号即可保存本局得分并参与全服排行', true);
+      _pendingScoreResult = null;
+      setSyncBanner('guest', '🛡️ 登录后开局可自动签发防作弊凭证并参与全服排行', true);
       return;
     }
 
     _pendingScoreResult = null;
-    setSyncBanner('syncing', '☁ 正在同步成绩至 Cloudflare D1…', false);
+    setSyncBanner('syncing', '☁ 正在校验防作弊签名并同步至 Cloudflare D1…', false);
 
     try {
       const resp = await BackendAPI.submitScore(result);
@@ -173,14 +173,13 @@
         }
         setSyncBanner('best', `🎉 刷新个人纪录！全服排名 ${rankText}${upHint}`, false);
       } else {
-        setSyncBanner('synced', `☁ 成绩已同步 · 当前全服排名 ${rankText} / ${resp.totalPlayers} 人`, false);
+        setSyncBanner('synced', `☁ 成绩已通过校验并同步 · 全服排名 ${rankText} / ${resp.totalPlayers} 人`, false);
       }
     } catch (err) {
-      _pendingScoreResult = result;
       const needLogin = err && err.status === 401;
       setSyncBanner(
         'error',
-        needLogin ? '登录已过期，请重新登录以保存成绩' : `同步失败：${err.message}`,
+        needLogin ? '登录已过期，请重新登录并开局' : `⚠ ${err.message}`,
         needLogin
       );
       updateAccountPill();

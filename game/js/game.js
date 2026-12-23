@@ -750,6 +750,8 @@ class Game {
     const bossY = dyingBoss.y || this.ch / 2;
 
     this.bossKillCount += 1;
+    if (!Array.isArray(this._bossKillTimes)) this._bossKillTimes = [];
+    this._bossKillTimes.push(Math.round((this._playDurationMs || 0) / 1000));
     const feverMult = this._getActiveFeverScoreMult();
     let bonus = Math.floor((600 + this.combo * 12) * feverMult);
 
