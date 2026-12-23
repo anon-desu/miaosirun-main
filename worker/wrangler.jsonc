@@ -23,5 +23,9 @@
       "database_name": "miaosirun-db",
       "database_id": "34643a32-cc91-48aa-bed7-c58434c133a2"
     }
+  ],
+  "routes": [
+    { "pattern": "miaosi.bocchi.us.kg/api*", "zone_name": "bocchi.us.kg" },
+    { "pattern": "miaosi.53113007.xyz/api*", "zone_name": "53113007.xyz" }
   ]
 }
